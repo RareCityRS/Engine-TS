@@ -1578,7 +1578,7 @@ export default class Player extends PathingEntity {
         }
 
         // This block won't run if the initial interaction attempt was successful
-        if (!interacted) {
+        if (!interacted && !this.ratCombatStep) {
             // Recalc path
             this.pathToPathingTarget();
 
