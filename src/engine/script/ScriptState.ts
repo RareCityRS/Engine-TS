@@ -31,11 +31,13 @@ export default class ScriptState {
     static readonly COUNTDIALOG = 4;
     static readonly NPC_SUSPENDED = 5; // suspended to move to npc
     static readonly WORLD_SUSPENDED = 6; // suspended to move to world
+    static readonly STRINGDIALOG = 7;
 
     // interpreter
     script: ScriptFile;
     trigger: ServerTriggerType;
     execution = ScriptState.RUNNING;
+    stringDialogId = 0;
     executionHistory: number[] = [];
 
     pc = -1; // program counter

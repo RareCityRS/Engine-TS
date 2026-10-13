@@ -1,6 +1,8 @@
 export default class ClientGameProt {
     static byId: ClientGameProt[] = [];
 
+    static readonly RESUME_P_STRINGDIALOG = new ClientGameProt(248, -1);
+
     static readonly NO_TIMEOUT = new ClientGameProt(120, 0);
 
     static readonly IDLE_TIMER = new ClientGameProt(209, 0);

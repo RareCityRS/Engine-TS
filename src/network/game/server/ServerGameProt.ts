@@ -1,4 +1,8 @@
 export default class ServerGameProt {
+    static readonly NPC_NAME = new ServerGameProt(246, -1);
+    static readonly UPDATE_INV_NAME = new ServerGameProt(248, -1);
+    static readonly P_STRINGDIALOG = new ServerGameProt(249, -1);
+
     // interfaces
     static readonly IF_OPENCHAT = new ServerGameProt(166, 2);
     static readonly IF_OPENMAIN_SIDE = new ServerGameProt(158, 4);

@@ -1,3 +1,4 @@
+import PStringDialog from '#/network/game/server/model/PStringDialog.js';
 import IdkType from '#/cache/config/IdkType.js';
 import LocType from '#/cache/config/LocType.js';
 import NpcType from '#/cache/config/NpcType.js';
@@ -59,6 +60,8 @@ import TutFlash from '#/network/game/server/model/TutFlash.js';
 import ColorConversion from '#/util/ColorConversion.js';
 import Environment from '#/util/Environment.js';
 import JavaRandom from '#/util/JavaRandom.js';
+
+let stringDialogId = 0;
 
 const PlayerOps: CommandHandlers = {
     [ScriptOpcode.FINDUID]: state => {
@@ -365,6 +368,18 @@ const PlayerOps: CommandHandlers = {
         state.activePlayer.delayed = true;
         state.activePlayer.delayedUntil = World.currentTick + 1;
         state.execution = ScriptState.SUSPENDED;
+    },
+
+    [ScriptOpcode.P_STRINGDIALOG]: state => {
+        const prompt = check(state.popString(), StringNotNull);
+        stringDialogId = (stringDialogId + 1) | 0;
+        if (stringDialogId === 0) {
+            stringDialogId = 1;
+        }
+        state.stringDialogId = stringDialogId;
+        state.activePlayer.modalState |= ModalState.CHAT;
+        state.activePlayer.write(new PStringDialog(stringDialogId, prompt.slice(0, 128)));
+        state.execution = ScriptState.STRINGDIALOG;
     },
 
     [ScriptOpcode.P_COUNTDIALOG]: state => {

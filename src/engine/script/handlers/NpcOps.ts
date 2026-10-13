@@ -1,4 +1,8 @@
+import CategoryType from '#/cache/config/CategoryType.js';
+import InvType from '#/cache/config/InvType.js';
 import NpcType from '#/cache/config/NpcType.js';
+import ObjType from '#/cache/config/ObjType.js';
+import VarNpcType from '#/cache/config/VarNpcType.js';
 import { ParamHelper } from '#/cache/config/ParamHelper.js';
 import ParamType from '#/cache/config/ParamType.js';
 import SpotanimType from '#/cache/config/SpotanimType.js';
@@ -9,13 +13,14 @@ import { HuntVis } from '#/engine/entity/hunt/HuntVis.js';
 import { Interaction } from '#/engine/entity/Interaction.js';
 import Loc from '#/engine/entity/Loc.js';
 import Npc from '#/engine/entity/Npc.js';
+import type { NamedPet } from '#/engine/Inventory.js';
 import { NpcIteratorType } from '#/engine/entity/NpcIteratorType.js';
 import { NpcMode } from '#/engine/entity/NpcMode.js';
 import { NpcStat } from '#/engine/entity/NpcStat.js';
 import Obj from '#/engine/entity/Obj.js';
 import { NpcHuntAllCommandIterator, NpcIterator } from '#/engine/script/ScriptIterators.js';
 import { ScriptOpcode } from '#/engine/script/ScriptOpcode.js';
-import { ActiveNpc, ActivePlayer } from '#/engine/script/ScriptPointer.js';
+import { ActiveNpc, ActivePlayer, ProtectedActivePlayer } from '#/engine/script/ScriptPointer.js';
 import { CommandHandlers } from '#/engine/script/ScriptRunner.js';
 import ScriptState from '#/engine/script/ScriptState.js';
 import {
@@ -36,6 +41,65 @@ import {
 } from '#/engine/script/ScriptValidators.js';
 import ServerTriggerType from '#/engine/script/ServerTriggerType.js';
 import World from '#/engine/World.js';
+
+const MAX_PET_COINS = 0x7fffffff;
+
+function petQualifier(npc: Npc): string {
+    const petItem = ParamHelper.getIntParam(ParamType.getId('pet_item_id'), NpcType.get(npc.type), -1);
+    const category = ObjType.get(petItem).category;
+    return category === CategoryType.getId('kitten') ? 'Kitten' : category === CategoryType.getId('overgrown') ? 'Overgrown Cat' : 'Cat';
+}
+
+function petCoinTotal(npc: Npc): number {
+    const pet = npc.namedPet;
+    if (pet?.coins !== undefined) return pet.coins;
+    const legacySuffix = petQualifier(npc) === 'Kitten' ? ' Kitten' : ' Cat';
+    return pet && pet.sourceObj === undefined && pet.name === ObjType.get(ObjType.getId('coins')).name + legacySuffix ? 1 : 0;
+}
+
+function formatPetCoins(coins: number): string {
+    if (coins === 1) return 'Coins';
+    if (coins < 100) return coins + ' coins';
+    if (coins < 1000) return coins + ' gp';
+    if (coins < 10000) {
+        const tenths = Math.floor(coins / 100);
+        return Math.floor(tenths / 10) + (tenths % 10 ? '.' + (tenths % 10) : '') + 'k';
+    }
+    if (coins < 10000000) return Math.floor(coins / 1000) + 'k';
+    return Math.floor(coins / 1000000) + 'm';
+}
+
+function petNameChange(npc: Npc, sourceId: number, amount: number): Omit<NamedPet, 'id'> | null {
+    if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_PET_COINS) return null;
+    const baseName = ObjType.get(sourceId).name;
+    if (!baseName) return null;
+    const qualifier = petQualifier(npc);
+    const pet = npc.namedPet;
+    if (pet?.noQualifier && (pet.sourceObj !== ObjType.getId('coins') || sourceId !== pet.sourceObj || petCoinTotal(npc) === MAX_PET_COINS)) {
+        return null;
+    }
+    let name: string;
+    let coins = 0;
+    let noQualifier = false;
+    if (sourceId === ObjType.getId('coins')) {
+        const previous = petCoinTotal(npc);
+        if (previous === MAX_PET_COINS) {
+            name = 'Coins';
+            noQualifier = true;
+        } else {
+            coins = previous + Math.min(amount, MAX_PET_COINS - previous);
+            noQualifier = pet?.sourceObj === sourceId && pet.noQualifier === true;
+            name = noQualifier ? 'Coins' : formatPetCoins(coins) + ' ' + qualifier;
+        }
+    } else {
+        if (amount !== 1) return null;
+        const legacySuffix = qualifier === 'Kitten' ? ' Kitten' : ' Cat';
+        noQualifier = !!pet && (pet.sourceObj === sourceId || (pet.sourceObj === undefined && pet.name === baseName + legacySuffix));
+        name = baseName + (noQualifier ? '' : ' ' + qualifier);
+    }
+    if (name.length > 128 || !/^[\x20-\x7e]+$/.test(name) || /@[a-z0-9]{3}@/i.test(name) || /[<>|]/.test(name)) return null;
+    return { name, sourceObj: sourceId, coins, noQualifier };
+}
 
 const NpcOps: CommandHandlers = {
     [ScriptOpcode.NPC_FINDUID]: state => {
@@ -285,7 +349,137 @@ const NpcOps: CommandHandlers = {
     },
 
     [ScriptOpcode.NPC_NAME]: state => {
-        state.pushString(check(state.activeNpc.type, NpcTypeValid).name ?? 'null');
+        state.pushString(state.activeNpc.namedPet?.name ?? check(state.activeNpc.type, NpcTypeValid).name ?? 'null');
+    },
+
+    [ScriptOpcode.NPC_PETID]: state => {
+        state.pushInt(state.activeNpc.namedPet?.id ?? 0);
+    },
+
+    [ScriptOpcode.NPC_PETBIND]: state => {
+        const [inv, slot] = state.popInts(2);
+        const player = state.activePlayer;
+        const npc = state.activeNpc;
+        const ownerVar = VarNpcType.getId('npc_attacking_uid');
+        if (!state.pointerGet(ProtectedActivePlayer[0]) || ownerVar < 0 || npc.getVar(ownerVar) !== player.uid) {
+            throw new Error('npc_petbind requires protected access to the pet owner');
+        }
+        const container = player.getInventory(inv);
+        const item = container?.validSlot(slot) ? container.get(slot) : null;
+        const petItem = ParamHelper.getIntParam(ParamType.getId('pet_item_id'), NpcType.get(npc.type), -1);
+        if (!item || item.count !== 1 || item.id !== petItem || NpcType.get(npc.type).category !== CategoryType.getId('petcat')) {
+            throw new Error('npc_petbind requires the matching individual pet item');
+        }
+        npc.namedPet = item.pets?.[0] ?? null;
+    },
+
+    [ScriptOpcode.NPC_PETNAME]: state => {
+        const [sourceId, amount] = state.popInts(2);
+        state.pushString(petNameChange(state.activeNpc, sourceId, amount)?.name ?? '');
+    },
+
+    [ScriptOpcode.NPC_PETHAT]: state => {
+        const hat = state.popInt();
+        const player = state.activePlayer;
+        const npc = state.activeNpc;
+        const ownerVar = VarNpcType.getId('npc_attacking_uid');
+        const hats = ['red_partyhat', 'yellow_partyhat', 'blue_partyhat', 'green_partyhat', 'purple_partyhat', 'white_partyhat'];
+        const pets = player.getInventory(InvType.getId('pets'));
+        const record = npc.namedPet;
+        const petItem = ParamHelper.getIntParam(ParamType.getId('pet_item_id'), NpcType.get(npc.type), -1);
+        const slot = record ? (pets?.items.findIndex(item => item?.id === petItem && item.count === 1 && item.pets?.[0] === record) ?? -1) : -1;
+        if (
+            !state.pointerGet(ProtectedActivePlayer[0]) ||
+            ownerVar < 0 ||
+            npc.getVar(ownerVar) !== player.uid ||
+            !npc.isActive ||
+            World.getNpc(npc.nid) !== npc ||
+            npc.level !== player.level ||
+            NpcType.get(npc.type).category !== CategoryType.getId('petcat') ||
+            !record ||
+            slot < 0 ||
+            !hats.some(name => ObjType.getId(name) === hat)
+        ) {
+            throw new Error('npc_pethat requires an owned named pet and a partyhat');
+        }
+        record.hat = hat;
+        pets!.set(slot, pets!.get(slot)!);
+    },
+
+    [ScriptOpcode.NPC_PETLOCKED]: state => {
+        state.pushInt(state.activeNpc.namedPet?.noQualifier ? 1 : 0);
+    },
+
+    [ScriptOpcode.NPC_PETCOINS]: state => {
+        state.pushInt(petCoinTotal(state.activeNpc));
+    },
+
+    [ScriptOpcode.PET_COIN_AMOUNT]: state => {
+        const input = state.popString();
+        state.pushInt(/^[0-9]+$/.test(input) ? Math.min(Number(input), MAX_PET_COINS) : 0);
+    },
+
+    [ScriptOpcode.NPC_NAMEPET]: state => {
+        const [sourceId, sourceSlot, requested] = state.popInts(3);
+        const name = state.popString();
+        const player = state.activePlayer;
+        const npc = state.activeNpc;
+        const ownerVar = VarNpcType.getId('npc_attacking_uid');
+        if (!state.pointerGet(ProtectedActivePlayer[0])) {
+            throw new Error('npc_namepet requires protected player access');
+        }
+        const inv = player.getInventory(InvType.INV);
+        const pets = player.getInventory(InvType.getId('pets'));
+        const source = inv?.validSlot(sourceSlot) ? inv.get(sourceSlot) : null;
+        const npcType = NpcType.get(npc.type);
+        const petItem = ParamHelper.getIntParam(ParamType.getId('pet_item_id'), npcType, -1);
+        if (
+            !source ||
+            source.id !== sourceId ||
+            source.count < 1 ||
+            !pets ||
+            petItem < 0 ||
+            ownerVar < 0 ||
+            npc.getVar(ownerVar) !== player.uid ||
+            !npc.isActive ||
+            World.getNpc(npc.nid) !== npc ||
+            npcType.category !== CategoryType.getId('petcat') ||
+            npc.level !== player.level
+        ) {
+            state.pushInt(0);
+            return;
+        }
+        if (!Number.isInteger(requested) || requested <= 0 || requested > MAX_PET_COINS) {
+            state.pushInt(0);
+            return;
+        }
+        const coinOffering = sourceId === ObjType.getId('coins');
+        let amount = coinOffering ? Math.min(requested, source.count) : requested;
+        const previousCoins = petCoinTotal(npc);
+        if (coinOffering && previousCoins < MAX_PET_COINS) amount = Math.min(amount, MAX_PET_COINS - previousCoins);
+        const change = petNameChange(npc, sourceId, amount);
+        if (!change || name !== change.name) {
+            state.pushInt(0);
+            return;
+        }
+        const petId = npc.namedPet?.id ?? 0;
+        const petSlot = pets.items.findIndex(item => item?.id === petItem && item.count === 1 && (petId ? item.pets?.[0]?.id === petId : !item.pets));
+        if (petSlot < 0 || (!petId && player.nextNamedPetId >= 0x7fffffff)) {
+            state.pushInt(0);
+            return;
+        }
+        const item = pets.get(petSlot)!;
+        const record: NamedPet = item.pets?.[0] ?? { id: player.nextNamedPetId, name };
+        if (inv!.remove(sourceId, amount, sourceSlot) !== amount) {
+            state.pushInt(0);
+            return;
+        }
+        if (!petId) player.nextNamedPetId++;
+        Object.assign(record, change);
+        item.pets = [record];
+        pets.set(petSlot, item);
+        npc.namedPet = record;
+        state.pushInt(1);
     },
 
     [ScriptOpcode.NPC_UID]: state => {

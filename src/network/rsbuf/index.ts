@@ -287,6 +287,14 @@ export function hasNpc(pid: number, nid: number): boolean {
     return PLAYERS[pid]?.build.npcs.contains(nid) ?? false;
 }
 
+export function getObservedNpcs(pid: number): number[] {
+    return PLAYERS[pid]?.build.npcs.iter() ?? [];
+}
+
+export function getNpcAdditions(): readonly number[] {
+    return NPC_INFO.additions;
+}
+
 export function getNpcObservers(nid: number): number {
     if (nid === -1) {
         return 0;

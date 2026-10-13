@@ -1,6 +1,7 @@
 import { PlayerInfoProt, Visibility } from '#/network/rsbuf/index.js';
 import { CollisionFlag, CollisionType } from '#/engine/routefinder/index.js';
 
+import CategoryType from '#/cache/config/CategoryType.js';
 import Component from '#/cache/config/Component.js';
 import FontType from '#/cache/config/FontType.js';
 import InvType from '#/cache/config/InvType.js';
@@ -36,8 +37,8 @@ import { PlayerQueueRequest, PlayerQueueType, QueueType, ScriptArgument } from '
 import { PlayerStat, PlayerStatEnabled, PlayerStatFree, PlayerStatNameMap } from '#/engine/entity/PlayerStat.js';
 import InputTracking from '#/engine/entity/tracking/InputTracking.js';
 import { WealthEventParams } from '#/engine/entity/tracking/WealthEvent.js';
-import { changeNpcCollision, changePlayerOccCollision, findNaivePath, reachedEntity, reachedLoc, reachedObj } from '#/engine/GameMap.js';
-import { Inventory, InventoryListener } from '#/engine/Inventory.js';
+import { canTravel, changeNpcCollision, changePlayerOccCollision, findNaivePath, reachedEntity, reachedLoc, reachedObj } from '#/engine/GameMap.js';
+import { Inventory, InventoryListener, Item, NamedPet } from '#/engine/Inventory.js';
 import ScriptFile from '#/engine/script/ScriptFile.js';
 import ScriptPointer from '#/engine/script/ScriptPointer.js';
 import ScriptProvider from '#/engine/script/ScriptProvider.js';
@@ -215,7 +216,21 @@ export default class Player extends PathingEntity {
     ]);
 
     save() {
-        const sav = Packet.alloc(2);
+        const namedSlots: { inv: number; slot: number; pets: NamedPet[] }[] = [];
+        let namedSize = 6;
+        for (const [inv, inventory] of this.invs) {
+            if (InvType.get(inv).scope !== InvType.SCOPE_PERM) {
+                continue;
+            }
+            for (let slot = 0; slot < inventory.capacity; slot++) {
+                const pets = inventory.get(slot)?.pets;
+                if (pets) {
+                    namedSlots.push({ inv, slot, pets });
+                    namedSize += 8 + pets.reduce((size, pet) => size + 16 + pet.name.length, 0);
+                }
+            }
+        }
+        const sav = namedSlots.length ? new Packet(new Uint8Array(30000 + namedSize)) : Packet.alloc(2);
         sav.p2(PlayerLoading.SAV_MAGIC); // magic
         sav.p2(PlayerLoading.SAV_VERSION); // version
 
@@ -297,6 +312,22 @@ export default class Player extends PathingEntity {
         // last login info
         sav.p8(this.lastLoginTime);
 
+        sav.p4(this.nextNamedPetId);
+        sav.p2(namedSlots.length);
+        for (const { inv, slot, pets } of namedSlots) {
+            sav.p2(inv);
+            sav.p2(slot);
+            sav.p4(pets.length);
+            for (const pet of pets) {
+                sav.p4(pet.id);
+                sav.pjstr(pet.name);
+                sav.p4(pet.sourceObj ?? -1);
+                sav.p4(pet.coins ?? 0);
+                sav.p1(pet.noQualifier ? 1 : 0);
+                sav.p2((pet.hat ?? -1) + 1);
+            }
+        }
+
         sav.p4(Packet.getcrc(sav.data, 0, sav.pos));
         return sav.data.subarray(0, sav.pos);
     }
@@ -327,6 +358,7 @@ export default class Player extends PathingEntity {
     vars: Int32Array;
     varsString: string[];
     invs: Map<number, Inventory> = new Map<number, Inventory>();
+    nextNamedPetId: number = 1;
     nextTarget: Entity | null = null;
 
     publicChat: ChatModePublic = ChatModePublic.ON;
@@ -733,6 +765,48 @@ export default class Player extends PathingEntity {
         return this.stepsTaken > 0;
     }
 
+    protected override takeStep(): [number, number] {
+        const step = super.takeStep();
+        const target = this.target;
+        if (this.moveStrategy !== MoveStrategy.NAIVE || !(target instanceof Npc) || (this.targetOp !== ServerTriggerType.APNPC2 && this.targetOp !== ServerTriggerType.APNPCT) || target.level !== this.level || !this.canAccess()) {
+            return step;
+        }
+
+        const name = NpcType.get(target.type).debugname;
+        if ((name !== 'catcity_felion' && name !== 'catcity_felion_cub') || CoordGrid.intersects(this.x, this.z, this.width, this.length, target.x, target.z, target.width, target.length)) {
+            return step;
+        }
+
+        if (this.targetOp === ServerTriggerType.APNPC2 && this.inOperableDistance(target)) {
+            this.clearWaypoints();
+            return [0, 0];
+        }
+
+        const [dx, dz] = step;
+        if (!CoordGrid.intersects(this.x + dx, this.z + dz, this.width, this.length, target.x, target.z, target.width, target.length)) {
+            return step;
+        }
+
+        const collisionStrategy = this.getCollisionStrategy();
+        if (collisionStrategy !== null) {
+            for (const [x, z] of [
+                [dx, 0],
+                [0, dz]
+            ]) {
+                if (
+                    (x !== 0 || z !== 0) &&
+                    reachedEntity(this.level, this.x + x, this.z + z, target.x, target.z, target.width, target.length, this.width) &&
+                    canTravel(this.level, this.x, this.z, x, z, this.width, this.blockWalkFlag(), collisionStrategy)
+                ) {
+                    return [x, z];
+                }
+            }
+        }
+
+        this.clearWaypoints();
+        return [0, 0];
+    }
+
     updateEnergy() {
         if (this.delayed) {
             return;
@@ -811,7 +885,7 @@ export default class Player extends PathingEntity {
         this.modalState = ModalState.NONE;
 
         // close any input dialogue suspended scripts.
-        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
+        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON || this.activeScript?.execution === ScriptState.STRINGDIALOG) {
             this.activeScript = null;
             this.resumeButtons = [];
         }
@@ -1974,16 +2048,8 @@ export default class Player extends PathingEntity {
         const fromObj = this.invGetSlot(fromInv, fromSlot);
         const toObj = this.invGetSlot(toInv, toSlot);
 
-        if (fromObj) {
-            this.invSet(toInv, fromObj.id, fromObj.count, toSlot);
-        } else {
-            this.invDelSlot(toInv, toSlot);
-        }
-        if (toObj) {
-            this.invSet(fromInv, toObj.id, toObj.count, fromSlot);
-        } else {
-            this.invDelSlot(fromInv, fromSlot);
-        }
+        to.set(toSlot, fromObj);
+        from.set(fromSlot, toObj);
     }
 
     invMoveFromSlot(fromInv: number, toInv: number, fromSlot: number) {
@@ -2006,12 +2072,85 @@ export default class Player extends PathingEntity {
             throw new Error(`invMoveFromSlot: Invalid from obj was null. This means the obj does not exist at this slot: ${fromSlot}`);
         }
 
+        if (fromObj.pets) {
+            this.invMoveSlotCount(fromInv, toInv, fromSlot, fromObj.count);
+            return { overflow: 0, fromObj: fromObj.id };
+        }
+
         this.invDelSlot(fromInv, fromSlot);
 
         return {
             overflow: fromObj.count - this.invAdd(toInv, fromObj.id, fromObj.count),
             fromObj: fromObj.id
         };
+    }
+
+    invPetRetype(inv: number, slot: number, obj: number): boolean {
+        const item = this.invGetSlot(inv, slot);
+        const replacement = ObjType.get(obj);
+        const category = item ? ObjType.get(item.id).category : -1;
+        if (!item || category < 0 || !['kitten', 'cat', 'overgrown'].includes(CategoryType.get(category)?.debugname ?? '') || replacement.category !== category) {
+            return false;
+        }
+        const follower = ParamType.getByName('follower_id');
+        if (!follower || ParamHelper.getIntParam(follower.id, replacement, follower.defaultInt) < 0) {
+            return false;
+        }
+        this.getInventory(inv)!.set(slot, { ...item, id: obj });
+        return true;
+    }
+
+    invSlotSpace(fromInv: number, toInv: number, slot: number, count: number): number {
+        const item = this.invGetSlot(fromInv, slot);
+        const to = this.getInventory(toInv);
+        if (!to) {
+            throw new Error('invSlotSpace: Invalid inventory type: ' + toInv);
+        }
+        if (!item || count <= 0) {
+            return 0;
+        }
+        const available = Math.min(count, item.count);
+        return fromInv === toInv ? available : to.itemSpace(item.id, available, !!item.pets);
+    }
+
+    invMoveSlotCount(fromInv: number, toInv: number, slot: number, count: number): number {
+        const item = this.invGetSlot(fromInv, slot);
+        const from = this.getInventory(fromInv)!;
+        const to = this.getInventory(toInv);
+        if (!to) {
+            throw new Error('invMoveSlotCount: Invalid inventory type: ' + toInv);
+        }
+        if (!item || count <= 0 || from === to) {
+            return 0;
+        }
+        const available = Math.min(count, item.count);
+        const completed = to.add(item.id, available, -1, item.pets?.slice(0, available));
+        if (completed > 0) {
+            let remaining: Item | null = null;
+            if (item.count !== completed) {
+                remaining = {
+                    id: item.id,
+                    count: item.count - completed,
+                    ...(item.pets ? { pets: item.pets.slice(completed) } : {})
+                };
+            }
+            from.set(slot, remaining);
+        }
+        return completed;
+    }
+
+    invMovePetItems(fromInv: number, toInv: number, obj: number, count: number): boolean {
+        const from = this.getInventory(fromInv);
+        if (!from?.items.some(item => item?.id === obj && item.pets)) {
+            return false;
+        }
+        let remaining = count;
+        for (let slot = 0; slot < from.capacity && remaining > 0; slot++) {
+            if (from.get(slot)?.id === obj) {
+                remaining -= this.invMoveSlotCount(fromInv, toInv, slot, remaining);
+            }
+        }
+        return true;
     }
 
     invTotalCat(inv: number, category: number): number {
@@ -2335,7 +2474,7 @@ export default class Player extends PathingEntity {
         this.refreshModal = true;
 
         // clear old suspended scripts
-        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
+        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON || this.activeScript?.execution === ScriptState.STRINGDIALOG) {
             this.activeScript = null;
             this.resumeButtons = [];
         }
@@ -2371,7 +2510,7 @@ export default class Player extends PathingEntity {
         this.refreshModal = true;
 
         // clear old suspended scripts
-        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
+        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON || this.activeScript?.execution === ScriptState.STRINGDIALOG) {
             this.activeScript = null;
             this.resumeButtons = [];
         }
@@ -2395,7 +2534,7 @@ export default class Player extends PathingEntity {
         this.refreshModal = true;
 
         // clear old suspended scripts
-        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
+        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON || this.activeScript?.execution === ScriptState.STRINGDIALOG) {
             this.activeScript = null;
             this.resumeButtons = [];
         }
@@ -2421,7 +2560,7 @@ export default class Player extends PathingEntity {
         this.refreshModal = true;
 
         // clear old suspended scripts
-        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
+        if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON || this.activeScript?.execution === ScriptState.STRINGDIALOG) {
             this.activeScript = null;
             this.resumeButtons = [];
         }

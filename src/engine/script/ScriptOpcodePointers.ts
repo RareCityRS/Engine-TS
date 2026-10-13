@@ -13,6 +13,52 @@ const ScriptOpcodePointers: {
         conditional?: boolean;
     };
 } = {
+    [ScriptOpcode.P_STRINGDIALOG]: {
+        require: ['p_active_player'],
+        corrupt: [...POINTER_GROUP_FIND, 'last_com', 'last_int', 'last_item', 'last_slot', 'last_targetslot', 'last_useitem', 'last_useslot']
+    },
+    [ScriptOpcode.NPC_PETNAME]: {
+        require: ['active_npc'],
+        require2: ['active_npc2']
+    },
+    [ScriptOpcode.NPC_PETCOINS]: {
+        require: ['active_npc'],
+        require2: ['active_npc2']
+    },
+    [ScriptOpcode.NPC_PETID]: {
+        require: ['active_npc'],
+        require2: ['active_npc2']
+    },
+    [ScriptOpcode.NPC_PETBIND]: {
+        require: ['p_active_player', 'active_npc']
+    },
+    [ScriptOpcode.NPC_NAMEPET]: {
+        require: ['p_active_player', 'active_npc']
+    },
+    [ScriptOpcode.NPC_PETHAT]: {
+        require: ['p_active_player', 'active_npc']
+    },
+    [ScriptOpcode.NPC_PETLOCKED]: {
+        require: ['active_npc'],
+        require2: ['active_npc2']
+    },
+    [ScriptOpcode.INV_MOVESLOTCOUNT]: {
+        require: ['active_player'],
+        require2: ['active_player2']
+    },
+    [ScriptOpcode.INV_SLOTSPACE]: {
+        require: ['active_player'],
+        require2: ['active_player2']
+    },
+    [ScriptOpcode.INV_PETID]: {
+        require: ['active_player'],
+        require2: ['active_player2']
+    },
+    [ScriptOpcode.INV_PETRETYPE]: {
+        require: ['active_player'],
+        require2: ['active_player2']
+    },
+
     // Player ops
     [ScriptOpcode.ALLOWDESIGN]: {
         require: ['active_player']

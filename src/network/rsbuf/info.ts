@@ -267,6 +267,7 @@ export class PlayerInfoEncoder {
 }
 
 export class NpcInfoEncoder {
+    readonly additions: number[] = [];
     private static readonly BITS_ADD = 14 + 11 + 5 + 5 + 1;
     private static readonly BITS_RUN = 1 + 2 + 3 + 3 + 1;
     private static readonly BITS_WALK = 1 + 2 + 3 + 1;
@@ -276,6 +277,7 @@ export class NpcInfoEncoder {
     private readonly updates = new Packet(5000);
 
     encode(pos: number, renderer: NpcRenderer, npcs: Array<Npc | null>, map: ZoneMap, player: Player, dx: number, dz: number, rebuild: boolean): Uint8Array {
+        this.additions.length = 0;
         const build = player.build;
         if (rebuild || dx > BuildArea.PREFERRED_VIEW_DISTANCE || dz > BuildArea.PREFERRED_VIEW_DISTANCE) {
             build.rebuildNpcs();
@@ -366,6 +368,7 @@ export class NpcInfoEncoder {
         this.buf.pbit(1, 1);
         this.lowdefinition(renderer, other);
         player.build.npcs.insert(other.nid);
+        this.additions.push(other.nid);
     }
 
     private remove(player: Player, other: number): void {

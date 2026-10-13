@@ -510,6 +510,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;
@@ -546,6 +549,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;
@@ -581,6 +587,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;
@@ -610,6 +619,47 @@ const InvOps: CommandHandlers = {
         }
 
         state.activePlayer.invSet(invType.id, objType.id, count, slot);
+    },
+
+    [ScriptOpcode.INV_MOVESLOTCOUNT]: state => {
+        const [fromInv, toInv, slot, count] = state.popInts(4);
+        const fromType = check(fromInv, InvTypeValid);
+        const toType = check(toInv, InvTypeValid);
+        check(count, ObjStackValid);
+        for (const type of [fromType, toType]) {
+            if (!state.pointerGet(ProtectedActivePlayer[state.intOperand]) && type.protect && type.scope !== InvType.SCOPE_SHARED) {
+                throw new Error('$inv requires protected access: ' + type.debugname);
+            }
+        }
+        const item = state.activePlayer.invGetSlot(fromInv, slot);
+        if (item && !toType.dummyinv && ObjType.get(item.id).dummyitem !== 0) {
+            throw new Error('dummyitem in non-dummyinv: ' + toType.debugname);
+        }
+        state.pushInt(state.activePlayer.invMoveSlotCount(fromInv, toInv, slot, count));
+    },
+
+    [ScriptOpcode.INV_SLOTSPACE]: state => {
+        const [fromInv, toInv, slot, count] = state.popInts(4);
+        check(fromInv, InvTypeValid);
+        check(toInv, InvTypeValid);
+        check(count, ObjStackValid);
+        state.pushInt(state.activePlayer.invSlotSpace(fromInv, toInv, slot, count));
+    },
+
+    [ScriptOpcode.INV_PETID]: state => {
+        const [inv, slot] = state.popInts(2);
+        check(inv, InvTypeValid);
+        state.pushInt(state.activePlayer.invGetSlot(inv, slot)?.pets?.[0]?.id ?? 0);
+    },
+
+    [ScriptOpcode.INV_PETRETYPE]: state => {
+        const [inv, slot, obj] = state.popInts(3);
+        const invType = check(inv, InvTypeValid);
+        check(obj, ObjTypeValid);
+        if (!state.pointerGet(ProtectedActivePlayer[state.intOperand]) && invType.protect && invType.scope !== InvType.SCOPE_SHARED) {
+            throw new Error('$inv requires protected access: ' + invType.debugname);
+        }
+        state.pushInt(state.activePlayer.invPetRetype(inv, slot, obj) ? 1 : 0);
     },
 
     // inv read

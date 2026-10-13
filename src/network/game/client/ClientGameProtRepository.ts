@@ -1,3 +1,5 @@
+import ResumePStringDialogDecoder from '#/network/game/client/codec/ResumePStringDialogDecoder.js';
+import ResumePStringDialogHandler from '#/network/game/client/handler/ResumePStringDialogHandler.js';
 import ClientGameProt from '#/network/game/client/ClientGameProt.js';
 import ClientGameMessageDecoder from '#/network/game/client/ClientGameMessageDecoder.js';
 import ClientGameMessageHandler from '#/network/game/client/ClientGameMessageHandler.js';
@@ -105,6 +107,7 @@ class ClientGameProtRepository {
     }
 
     constructor() {
+        this.bind(new ResumePStringDialogDecoder(), new ResumePStringDialogHandler());
         this.bind(new ClientCheatDecoder(), new ClientCheatHandler());
         this.bind(new CloseModalDecoder(), new CloseModalHandler());
         this.bind(new FriendListAddDecoder(), new FriendListAddHandler());
@@ -165,7 +168,7 @@ class ClientGameProtRepository {
         this.bind(new TutClickSideDecoder(), new TutClickSideHandler());
         this.bind(new ChatSetModeDecoder(), new ChatSetModeHandler());
         this.bind(new ReportAbuseDecoder(), new ReportAbuseHandler());
-        this.bind(new EventCameraPositionDecoder, new EventCameraPositionHandler());
+        this.bind(new EventCameraPositionDecoder(), new EventCameraPositionHandler());
         this.bind(new EventAppletFocusDecoder(), new EventAppletFocusHandler());
         this.bind(new EventMouseClickDecoder(), new EventMouseClickHandler());
         this.bind(new EventMouseMoveDecoder(), new EventMouseMoveHandler());

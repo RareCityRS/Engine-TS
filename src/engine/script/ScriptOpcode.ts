@@ -452,7 +452,21 @@ export const enum ScriptOpcode {
     CONSOLE = 10000,
     ERROR,
     GETTIMESPENT, // custom: used to profile script execution (current duration)
-    TIMESPENT // custom: used to profile script execution (record start time)
+    TIMESPENT, // custom: used to profile script execution (record start time)
+
+    P_STRINGDIALOG = 11000,
+    NPC_PETID,
+    NPC_PETBIND,
+    NPC_NAMEPET,
+    INV_MOVESLOTCOUNT,
+    INV_SLOTSPACE,
+    INV_PETID,
+    INV_PETRETYPE,
+    NPC_PETNAME,
+    NPC_PETCOINS,
+    PET_COIN_AMOUNT,
+    NPC_PETHAT,
+    NPC_PETLOCKED
 }
 
 export const ScriptOpcodeMap: Map<string, number> = new Map([
@@ -879,7 +893,20 @@ export const ScriptOpcodeMap: Map<string, number> = new Map([
     ['CONSOLE', ScriptOpcode.CONSOLE],
     ['ERROR', ScriptOpcode.ERROR],
     ['GETTIMESPENT', ScriptOpcode.GETTIMESPENT],
-    ['TIMESPENT', ScriptOpcode.TIMESPENT]
+    ['TIMESPENT', ScriptOpcode.TIMESPENT],
+    ['P_STRINGDIALOG', ScriptOpcode.P_STRINGDIALOG],
+    ['NPC_PETID', ScriptOpcode.NPC_PETID],
+    ['NPC_PETBIND', ScriptOpcode.NPC_PETBIND],
+    ['NPC_NAMEPET', ScriptOpcode.NPC_NAMEPET],
+    ['INV_MOVESLOTCOUNT', ScriptOpcode.INV_MOVESLOTCOUNT],
+    ['INV_SLOTSPACE', ScriptOpcode.INV_SLOTSPACE],
+    ['INV_PETID', ScriptOpcode.INV_PETID],
+    ['INV_PETRETYPE', ScriptOpcode.INV_PETRETYPE],
+    ['NPC_PETNAME', ScriptOpcode.NPC_PETNAME],
+    ['NPC_PETCOINS', ScriptOpcode.NPC_PETCOINS],
+    ['PET_COIN_AMOUNT', ScriptOpcode.PET_COIN_AMOUNT],
+    ['NPC_PETHAT', ScriptOpcode.NPC_PETHAT],
+    ['NPC_PETLOCKED', ScriptOpcode.NPC_PETLOCKED]
 ]);
 
 export const ScriptOpcodeNameMap: Map<number, string> = new Map(Array.from(ScriptOpcodeMap.entries()).map(([key, value]) => [value, key]));

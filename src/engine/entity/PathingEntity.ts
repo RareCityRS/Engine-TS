@@ -630,7 +630,7 @@ export default abstract class PathingEntity extends Entity {
         this.setFaceEntity();
     }
 
-    private takeStep(): [number, number] {
+    protected takeStep(): [number, number] {
         // dir -1 means we reached the destination.
         // dir null means nothing happened
         if (this.waypointIndex === -1) {

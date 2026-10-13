@@ -1,7 +1,8 @@
 import InvType from '#/cache/config/InvType.js';
 import ObjType from '#/cache/config/ObjType.js';
 
-type Item = { id: number; count: number };
+export type NamedPet = { id: number; name: string; sourceObj?: number; coins?: number; noQualifier?: boolean; hat?: number };
+export type Item = { id: number; count: number; pets?: NamedPet[] };
 
 export interface InventoryListener {
     type: number; // InvType
@@ -11,7 +12,7 @@ export interface InventoryListener {
 }
 
 export class Inventory {
-    static STACK_LIMIT = 0x7fffffff /* - 1*/;
+    static STACK_LIMIT = 0x7fffffff; /* - 1*/
 
     static NORMAL_STACK = 0;
     static ALWAYS_STACK = 1;
@@ -91,8 +92,20 @@ export class Inventory {
         return Math.min(Inventory.STACK_LIMIT, count);
     }
 
-    getItemIndex(id: number) {
-        return this.items.findIndex(item => item && item.id == id);
+    getItemIndex(id: number, named?: boolean) {
+        return this.items.findIndex(item => item && item.id == id && (named === undefined || !!item.pets === named));
+    }
+
+    itemSpace(id: number, count: number, named = false): number {
+        const stack = this.stackType != Inventory.NEVER_STACK && (ObjType.get(id).stackable || this.stackType == Inventory.ALWAYS_STACK);
+        if (!stack) {
+            return Math.max(0, count - this.freeSlotCount);
+        }
+        const index = this.getItemIndex(id, named);
+        if (index === -1) {
+            return this.nextFreeSlot === -1 ? count : Math.max(0, count - Inventory.STACK_LIMIT);
+        }
+        return Math.max(0, count - (Inventory.STACK_LIMIT - this.items[index]!.count));
     }
 
     removeAll() {
@@ -104,7 +117,10 @@ export class Inventory {
         }
     }
 
-    add(id: number, count = 1, beginSlot = -1) {
+    add(id: number, count = 1, beginSlot = -1, pets?: NamedPet[]) {
+        if (pets && pets.length !== count) {
+            throw new Error('Named pet count does not match item count');
+        }
         const type = ObjType.get(id);
         const stack = this.stackType != Inventory.NEVER_STACK && (type.stackable || this.stackType == Inventory.ALWAYS_STACK);
 
@@ -118,14 +134,14 @@ export class Inventory {
                     continue;
                 }
 
-                this.set(i, { id, count: 1 });
+                this.set(i, pets ? { id, count: 1, pets: [pets[completed]] } : { id, count: 1 });
 
                 if (++completed >= count) {
                     break;
                 }
             }
         } else {
-            let stackIndex = this.getItemIndex(id);
+            let stackIndex = this.getItemIndex(id, !!pets);
 
             if (stackIndex == -1) {
                 if (beginSlot == -1) {
@@ -142,8 +158,8 @@ export class Inventory {
             const stackCount = this.get(stackIndex)?.count ?? 0;
             const total = Math.min(Inventory.STACK_LIMIT, stackCount + count);
 
-            this.set(stackIndex, { id, count: total });
             completed = total - stackCount;
+            this.set(stackIndex, pets ? { id, count: total, pets: [...(this.get(stackIndex)?.pets ?? []), ...pets.slice(0, completed)] } : { id, count: total });
         }
 
         return completed;
@@ -178,6 +194,9 @@ export class Inventory {
             totalRemoved += removeCount;
 
             curItem.count -= removeCount;
+            if (curItem.pets) {
+                curItem.pets = curItem.pets.slice(removeCount);
+            }
             if (curItem.count == 0 && !stockObj) {
                 this.items[i] = null;
             }
@@ -199,6 +218,9 @@ export class Inventory {
                 totalRemoved += removeCount;
 
                 curItem.count -= removeCount;
+                if (curItem.pets) {
+                    curItem.pets = curItem.pets.slice(removeCount);
+                }
                 if (curItem.count == 0 && !stockObj) {
                     this.items[i] = null;
                 }

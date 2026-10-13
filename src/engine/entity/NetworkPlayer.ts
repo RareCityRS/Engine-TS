@@ -1,3 +1,9 @@
+import Component from '#/cache/config/Component.js';
+import ObjType from '#/cache/config/ObjType.js';
+import type Npc from '#/engine/entity/Npc.js';
+import { Inventory } from '#/engine/Inventory.js';
+import NpcName from '#/network/game/server/model/NpcName.js';
+import UpdateInvName from '#/network/game/server/model/UpdateInvName.js';
 import * as rsbuf from '#/network/rsbuf/index.js';
 
 import InvType from '#/cache/config/InvType.js';
@@ -37,6 +43,7 @@ import ServerGameProtRepository from '#/network/game/server/ServerGameProtReposi
 
 export class NetworkPlayer extends Player {
     client: ClientSocket;
+    private readonly npcNames = new Map<number, { npc: Npc; type: number; name: string; hat: number }>();
     userLimit = 0; // user packet limit
     clientLimit = 0; // client packet limit
     restrictedLimit = 0;
@@ -289,6 +296,28 @@ export class NetworkPlayer extends Player {
 
     updateNpcs() {
         this.write(new NpcInfo(rsbuf.npcInfo(this.client.out.pos, this.slot, Math.abs(this.lastTickX - this.x), Math.abs(this.lastTickZ - this.z), this.lastLevel !== this.level)));
+        const additions = rsbuf.getNpcAdditions();
+        const visible = new Set(rsbuf.getObservedNpcs(this.slot));
+        for (const nid of this.npcNames.keys()) {
+            if (!visible.has(nid)) {
+                this.npcNames.delete(nid);
+            }
+        }
+        for (const nid of visible) {
+            const npc = World.getNpc(nid);
+            const previous = this.npcNames.get(nid);
+            const name = npc?.namedPet?.name ?? '';
+            const hat = npc?.namedPet?.hat ?? -1;
+            if (npc && name) {
+                if (!previous || previous.npc !== npc || previous.type !== npc.type || previous.name !== name || previous.hat !== hat || additions.includes(nid)) {
+                    this.write(new NpcName(nid, name, hat));
+                    this.npcNames.set(nid, { npc, type: npc.type, name, hat });
+                }
+            } else if (previous) {
+                this.write(new NpcName(nid, ''));
+                this.npcNames.delete(nid);
+            }
+        }
     }
 
     updateZones() {
@@ -329,6 +358,22 @@ export class NetworkPlayer extends Player {
         }
     }
 
+    private updateInvNames(component: number, inv: Inventory, slots?: number[]) {
+        const com = Component.get(component);
+        const size = Math.min(inv.capacity, com.width * com.height);
+        const bank = InvType.get(inv.type)?.debugname === 'bank';
+        for (const slot of slots ?? inv.items.keys()) {
+            if (slot < 0 || slot >= size) {
+                continue;
+            }
+            const item = inv.get(slot);
+            if (item?.pets?.length) {
+                const name = bank ? 'Named ' + ObjType.get(item.id).name : item.pets[0].name;
+                this.write(new UpdateInvName(component, slot, name));
+            }
+        }
+    }
+
     updateInvs() {
         let runWeightChanged = false;
         let firstSeen = false;
@@ -350,9 +395,11 @@ export class NetworkPlayer extends Player {
 
                 if (needsFullUpdate) {
                     this.write(new UpdateInvFull(listener.com, inv));
+                    this.updateInvNames(listener.com, inv);
                     listener.firstSeen = false;
                 } else if (inv.update) {
                     this.write(new UpdateInvPartial(listener.com, inv, ...inv.getDirtySlots()));
+                    this.updateInvNames(listener.com, inv, inv.getDirtySlots());
                 }
             } else {
                 // player inventory
@@ -368,10 +415,12 @@ export class NetworkPlayer extends Player {
 
                 if (needsFullUpdate) {
                     this.write(new UpdateInvFull(listener.com, inv));
+                    this.updateInvNames(listener.com, inv);
                     firstSeen = true; // ensure weight is sent between logins
                     listener.firstSeen = false;
                 } else if (inv.update) {
                     this.write(new UpdateInvPartial(listener.com, inv, ...inv.getDirtySlots()));
+                    this.updateInvNames(listener.com, inv, inv.getDirtySlots());
                 }
 
                 if (inv.update || needsFullUpdate) {

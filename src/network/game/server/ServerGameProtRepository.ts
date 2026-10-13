@@ -1,3 +1,9 @@
+import NpcName from '#/network/game/server/model/NpcName.js';
+import NpcNameEncoder from '#/network/game/server/codec/NpcNameEncoder.js';
+import UpdateInvName from '#/network/game/server/model/UpdateInvName.js';
+import UpdateInvNameEncoder from '#/network/game/server/codec/UpdateInvNameEncoder.js';
+import PStringDialog from '#/network/game/server/model/PStringDialog.js';
+import PStringDialogEncoder from '#/network/game/server/codec/PStringDialogEncoder.js';
 import ServerGameMessageEncoder from '#/network/game/server/ServerGameMessageEncoder.js';
 import ServerGameZoneMessageEncoder from '#/network/game/server/ServerGameZoneMessageEncoder.js';
 import ServerGameMessage from '#/network/game/server/ServerGameMessage.js';
@@ -164,6 +170,9 @@ class ServerGameProtRepository {
     }
 
     constructor() {
+        this.bind(NpcName, new NpcNameEncoder());
+        this.bind(UpdateInvName, new UpdateInvNameEncoder());
+        this.bind(PStringDialog, new PStringDialogEncoder());
         this.bind(CamLookAt, new CamLookAtEncoder());
         this.bind(CamMoveTo, new CamMoveToEncoder());
         this.bind(CamReset, new CamResetEncoder());

@@ -27,6 +27,7 @@ import { NpcStat } from '#/engine/entity/NpcStat.js';
 import PathingEntity from '#/engine/entity/PathingEntity.js';
 import Player from '#/engine/entity/Player.js';
 import { canTravel } from '#/engine/GameMap.js';
+import type { NamedPet } from '#/engine/Inventory.js';
 import ScriptFile from '#/engine/script/ScriptFile.js';
 import { HuntIterator } from '#/engine/script/ScriptIterators.js';
 import ScriptPointer from '#/engine/script/ScriptPointer.js';
@@ -55,6 +56,7 @@ export default class Npc extends PathingEntity {
     readonly varsString: (string | undefined)[];
 
     // script variables
+    namedPet: NamedPet | null = null;
     activeScript: ScriptState | null = null;
     queue: LinkList<NpcQueueRequest> = new LinkList();
     timerInterval: number = 0;
@@ -192,6 +194,7 @@ export default class Npc extends PathingEntity {
     }
 
     cleanup(): void {
+        this.namedPet = null;
         this.nid = -1;
         this.uid = -1;
         this.activeScript = null;
