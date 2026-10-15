@@ -773,7 +773,7 @@ export default class Player extends PathingEntity {
         }
 
         const name = NpcType.get(target.type).debugname;
-        if ((name !== 'catcity_felion' && name !== 'catcity_felion_cub') || CoordGrid.intersects(this.x, this.z, this.width, this.length, target.x, target.z, target.width, target.length)) {
+        if ((name !== 'catcity_felion' && name !== 'catcity_felion_cub' && name !== 'catcity_felion_enraged') || CoordGrid.intersects(this.x, this.z, this.width, this.length, target.x, target.z, target.width, target.length)) {
             return step;
         }
 
