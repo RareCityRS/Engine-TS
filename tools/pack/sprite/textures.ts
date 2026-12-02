@@ -8,7 +8,19 @@ import Jagfile from '#/io/Jagfile.js';
 import { TexturePack } from '#tools/pack/PackFile.js';
 import { shouldBuildFile, shouldBuildFileAny } from '#tools/pack/PackFile.js';
 
+const TEXTURE_ARCHIVE_CRC = {
+    stock: 915347346,
+    frostedPond: -125275577
+};
+const STOCK_TEXTURE_COUNT = 50;
+const TEXTURE_CAPACITY = 51;
+
 export async function packClientTexture(cache: FileStream) {
+    const textureCount = TexturePack.max;
+    if (textureCount < STOCK_TEXTURE_COUNT || textureCount > TEXTURE_CAPACITY || TexturePack.size !== textureCount) {
+        throw new Error('Textures require contiguous IDs from 0 through 49 or 50.');
+    }
+
     const rebuild =
         shouldBuildFileAny(`${Environment.build.srcDir}/textures`, 'data/pack/client/textures') ||
         shouldBuildFile(`${Environment.build.srcDir}/pack/texture.pack`, 'data/pack/client/textures') ||
@@ -23,7 +35,7 @@ export async function packClientTexture(cache: FileStream) {
         const index = Packet.alloc(3);
 
         const all = [];
-        for (let id = 0; id < 50; id++) {
+        for (let id = 0; id < textureCount; id++) {
             all.push(await convertImage(index, `${Environment.build.srcDir}/textures`, TexturePack.getById(id)));
         }
 
@@ -36,7 +48,8 @@ export async function packClientTexture(cache: FileStream) {
     }
 
     const packed = fs.readFileSync('data/pack/client/textures');
-    if (Environment.build.verify && !Packet.checkcrc(packed, 0, packed.length, 915347346)) {
+    const expectedCrc = textureCount === STOCK_TEXTURE_COUNT ? TEXTURE_ARCHIVE_CRC.stock : TEXTURE_ARCHIVE_CRC.frostedPond;
+    if (Environment.build.verify && !Packet.checkcrc(packed, 0, packed.length, expectedCrc)) {
         throw new Error('textures checksum mismatch!\nYou can disable this safety check by setting BUILD_VERIFY=false');
     }
 

@@ -7,7 +7,7 @@ import Environment from '#/util/Environment.js';
 import { printWarning } from '#/util/Logger.js';
 
 import { getArtifactManifestPath, getArtifactSourceStamp, loadArtifactManifest, openArtifactStore, saveArtifactManifest } from '#tools/pack/ArtifactCache.js';
-import { MapPack, shouldBuild, shouldBuildFile } from '#tools/pack/PackFile.js';
+import { MapPack, shouldBuild, shouldBuildFile, shouldBuildFileList } from '#tools/pack/PackFile.js';
 import { didFileSetChange } from '#tools/pack/FsCache.js';
 
 let npcTypePromise = null;
@@ -248,11 +248,11 @@ export async function packMaps(cache, modelFlags) {
         cache.clearArchive(4);
     }
 
-    if (!needsAnyMapPackWork && !needsMapHydration) {
+    let rebuildWorldmap = shouldBuildFileList(['data/pack/.cache/maps-server.zip', 'data/pack/server/flo.dat', 'data/pack/client/config', 'tools/pack/map/Worldmap.ts'], 'data/pack/mapview/worldmap.jag');
+    if (!needsAnyMapPackWork && !needsMapHydration && !rebuildWorldmap) {
         return false;
     }
 
-    let rebuildWorldmap = !fs.existsSync('data/pack/mapview/worldmap.jag');
     let rebuiltAnyMap = false;
     let NpcType = null;
     for (const name of maps) {
