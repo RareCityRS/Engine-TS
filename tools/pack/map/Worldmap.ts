@@ -620,12 +620,18 @@ export async function packWorldmap() {
         [0x0150dc13, 0x00466b17], // debugname=jungle_dark_green overlay=false occlude=true rgb=0x396215
         [0x00a0c011, 0x0055431b], // debugname=mm_town_overlay overlay=true occlude=true rgb=0x544217
         [0x01203c0f, 0x00303224], // debugname=slayer_tower overlay=true occlude=true rgb=0x303525
-        [0x02605c07, 0x00030704] // debugname=morytania_dark_green overlay=false occlude=true rgb=0x111e1a
+        [0x02605c07, 0x00030704], // debugname=morytania_dark_green overlay=false occlude=true rgb=0x111e1a
+        [0x00000000, 0x00cfe2fb], // debugname=catcity_ice_frosted overlay=true occlude=true texture=catcity_ice_frosted
+        [0x0150004f, 0x00aea5a4] // debugname=catcity_snow_feather overlay=true occlude=true rgb=0xeeeeee
     ];
 
     for (let i = 0; i < FloType.configs.length; i++) {
-        floorcol.p4(refColors[i][0]);
-        floorcol.p4(refColors[i][1]);
+        const colours = refColors[i];
+        if (!colours) {
+            throw new Error(`World map palette is missing floor ${i} (${FloType.configs[i].debugname})`);
+        }
+        floorcol.p4(colours[0]);
+        floorcol.p4(colours[1]);
     }
 
     // ----

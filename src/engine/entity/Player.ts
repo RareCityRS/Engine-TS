@@ -34,7 +34,7 @@ import { PlayerStat, PlayerStatEnabled, PlayerStatFree, PlayerStatNameMap } from
 import InputTracking from '#/engine/entity/tracking/InputTracking.js';
 import { WealthEventParams } from '#/engine/entity/tracking/WealthEvent.js';
 import { changeNpcCollision, changePlayerOccCollision, findNaivePath, reachedEntity, reachedLoc, reachedObj } from '#/engine/GameMap.js';
-import { Inventory, InventoryListener } from '#/engine/Inventory.js';
+import { Inventory, InventoryListener, type Item, type NamedPet } from '#/engine/Inventory.js';
 import ScriptFile from '#/engine/script/ScriptFile.js';
 import ScriptPointer from '#/engine/script/ScriptPointer.js';
 import ScriptProvider from '#/engine/script/ScriptProvider.js';
@@ -187,7 +187,21 @@ export default class Player extends PathingEntity {
     ]);
 
     save() {
-        const sav = Packet.alloc(2);
+        const namedSlots: { inv: number; slot: number; pets: NamedPet[] }[] = [];
+        let namedSize = 6;
+        for (const [inv, inventory] of this.invs) {
+            if (InvType.get(inv).scope !== InvType.SCOPE_PERM) {
+                continue;
+            }
+            for (let slot = 0; slot < inventory.capacity; slot++) {
+                const pets = inventory.get(slot)?.pets;
+                if (pets) {
+                    namedSlots.push({ inv, slot, pets });
+                    namedSize += 8 + pets.reduce((size, pet) => size + 16 + pet.name.length, 0);
+                }
+            }
+        }
+        const sav = namedSlots.length ? new Packet(new Uint8Array(30000 + namedSize)) : Packet.alloc(2);
         sav.p2(PlayerLoading.SAV_MAGIC); // magic
         sav.p2(PlayerLoading.SAV_VERSION); // version
 
@@ -269,6 +283,22 @@ export default class Player extends PathingEntity {
         // last login info
         sav.p8(this.lastLoginTime);
 
+        sav.p4(this.nextNamedPetId);
+        sav.p2(namedSlots.length);
+        for (const { inv, slot, pets } of namedSlots) {
+            sav.p2(inv);
+            sav.p2(slot);
+            sav.p4(pets.length);
+            for (const pet of pets) {
+                sav.p4(pet.id);
+                sav.pjstr(pet.name);
+                sav.p4(pet.sourceObj ?? -1);
+                sav.p4(pet.coins ?? 0);
+                sav.p1(pet.noQualifier ? 1 : 0);
+                sav.p2((pet.hat ?? -1) + 1);
+            }
+        }
+
         sav.p4(Packet.getcrc(sav.data, 0, sav.pos));
         return sav.data.subarray(0, sav.pos);
     }
@@ -299,6 +329,7 @@ export default class Player extends PathingEntity {
     vars: Int32Array;
     varsString: string[];
     invs: Map<number, Inventory> = new Map<number, Inventory>();
+    nextNamedPetId: number = 1;
     nextTarget: Entity | null = null;
 
     publicChat: ChatModePublic = ChatModePublic.ON;
@@ -1676,6 +1707,12 @@ export default class Player extends PathingEntity {
         const fromObj = this.invGetSlot(fromInv, fromSlot);
         const toObj = this.invGetSlot(toInv, toSlot);
 
+        if (fromObj?.pets || toObj?.pets) {
+            to.set(toSlot, fromObj);
+            from.set(fromSlot, toObj);
+            return;
+        }
+
         if (fromObj) {
             this.invSet(toInv, fromObj.id, fromObj.count, toSlot);
         } else {
@@ -1708,12 +1745,57 @@ export default class Player extends PathingEntity {
             throw new Error(`invMoveFromSlot: Invalid from obj was null. This means the obj does not exist at this slot: ${fromSlot}`);
         }
 
+        if (fromObj.pets) {
+            this.invMoveSlotCount(fromInv, toInv, fromSlot, fromObj.count);
+            return { overflow: 0, fromObj: fromObj.id };
+        }
+
         this.invDelSlot(fromInv, fromSlot);
 
         return {
             overflow: fromObj.count - this.invAdd(toInv, fromObj.id, fromObj.count),
             fromObj: fromObj.id
         };
+    }
+
+    invMoveSlotCount(fromInv: number, toInv: number, slot: number, count: number): number {
+        const item = this.invGetSlot(fromInv, slot);
+        const from = this.getInventory(fromInv)!;
+        const to = this.getInventory(toInv);
+        if (!to) {
+            throw new Error('invMoveSlotCount: Invalid inventory type: ' + toInv);
+        }
+        if (!item || count <= 0 || from === to) {
+            return 0;
+        }
+        const available = Math.min(count, item.count);
+        const completed = to.add(item.id, available, -1, item.pets?.slice(0, available));
+        if (completed > 0) {
+            let remaining: Item | null = null;
+            if (item.count !== completed) {
+                remaining = {
+                    id: item.id,
+                    count: item.count - completed,
+                    ...(item.pets ? { pets: item.pets.slice(completed) } : {})
+                };
+            }
+            from.set(slot, remaining);
+        }
+        return completed;
+    }
+
+    invMovePetItems(fromInv: number, toInv: number, obj: number, count: number): boolean {
+        const from = this.getInventory(fromInv);
+        if (!from?.items.some(item => item?.id === obj && item.pets)) {
+            return false;
+        }
+        let remaining = count;
+        for (let slot = 0; slot < from.capacity && remaining > 0; slot++) {
+            if (from.get(slot)?.id === obj) {
+                remaining -= this.invMoveSlotCount(fromInv, toInv, slot, remaining);
+            }
+        }
+        return true;
     }
 
     invTotalCat(inv: number, category: number): number {

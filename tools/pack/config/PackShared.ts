@@ -391,16 +391,16 @@ export async function packConfigs(cache: FileStream, modelFlags: number[]) {
     }
 
     if (rebuildCategory) {
-        const dat = Packet.alloc(1);
-        dat.p2(CategoryPack.size);
-        for (let i = 0; i < CategoryPack.size; i++) {
+        const categories = Array.from({ length: CategoryPack.size }, (_, id) => CategoryPack.getById(id));
+        const byteLength = categories.reduce((length, name) => length + name.length + 3, 2);
+        const dat = new Packet(new Uint8Array(byteLength));
+        dat.p2(categories.length);
+        for (const name of categories) {
             dat.p1(1);
-            dat.pjstr(CategoryPack.getById(i));
-
+            dat.pjstr(name);
             dat.p1(0);
         }
         dat.save('data/pack/server/category.dat');
-        dat.release();
     }
 
     if (!needsAnyConfigPackWork) {
@@ -658,7 +658,8 @@ export async function packConfigs(cache: FileStream, modelFlags: number[]) {
                 idx.release();
             },
             (client: Packet, _server: Packet): boolean => {
-                return Packet.checkcrc(client.data, 0, client.pos, 960212554);
+                const crc = Packet.getcrc(client.data, 0, client.pos);
+                return crc === 960212554 || crc === -1467068384 || crc === 938871835;
             }
         );
     }

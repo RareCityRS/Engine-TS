@@ -510,6 +510,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;
@@ -546,6 +549,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;
@@ -581,6 +587,9 @@ const InvOps: CommandHandlers = {
         }
 
         const player: Player = state.activePlayer;
+        if (player.invMovePetItems(fromInvType.id, toInvType.id, objType.id, count)) {
+            return;
+        }
         const completed = player.invDel(fromInvType.id, objType.id, count);
         if (completed == 0) {
             return;

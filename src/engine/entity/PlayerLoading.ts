@@ -2,6 +2,7 @@ import InvType from '#/cache/config/InvType.js';
 import { NetworkPlayer } from '#/engine/entity/NetworkPlayer.js';
 import Player, { getExpByLevel, getLevelByExp } from '#/engine/entity/Player.js';
 import { PlayerStat } from '#/engine/entity/PlayerStat.js';
+import { NamedPet } from '#/engine/Inventory.js';
 import World from '#/engine/World.js';
 import Packet from '#/io/Packet.js';
 import ClientSocket from '#/server/ClientSocket.js';
@@ -9,15 +10,20 @@ import { fromBase37, toBase37 } from '#/util/JString.js';
 
 export class PlayerLoading {
     public static readonly SAV_MAGIC: number = 0x2004;
-    public static readonly SAV_VERSION: number = 7;
+    public static readonly SAV_VERSION: number = 11;
 
     static verify(sav: Packet) {
+        if (sav.data.length < 8) {
+            return false;
+        }
+
+        sav.pos = 0;
         if (sav.g2() !== PlayerLoading.SAV_MAGIC) {
             return false;
         }
 
         const version = sav.g2();
-        if (version > PlayerLoading.SAV_VERSION) {
+        if (version !== PlayerLoading.SAV_VERSION) {
             return false;
         }
 
@@ -36,7 +42,7 @@ export class PlayerLoading {
         player.lastConnected = World.currentTick;
         player.lastResponse = World.currentTick;
 
-        if (sav.data.length < 2) {
+        if (sav.data.length === 0) {
             for (let i = 0; i < 21; i++) {
                 player.stats[i] = 0;
                 player.baseLevels[i] = 1;
@@ -50,12 +56,13 @@ export class PlayerLoading {
             return player;
         }
 
-        if (sav.g2() !== PlayerLoading.SAV_MAGIC) {
+        sav.pos = 0;
+        if (sav.data.length < 8 || sav.g2() !== PlayerLoading.SAV_MAGIC) {
             throw new Error('Invalid save file');
         }
 
         const version = sav.g2();
-        if (version > PlayerLoading.SAV_VERSION) {
+        if (version !== PlayerLoading.SAV_VERSION) {
             throw new Error('Unsupported save version');
         }
 
@@ -156,6 +163,54 @@ export class PlayerLoading {
         // last login info
         if (version >= 6) {
             player.lastLoginTime = sav.g8();
+        }
+
+        if (version >= 8) {
+            player.nextNamedPetId = sav.g4s();
+            const slots = sav.g2();
+            const ids = new Set<number>();
+            for (let i = 0; i < slots; i++) {
+                const inventory = player.invs.get(sav.g2());
+                const slot = sav.g2();
+                const count = sav.g4s();
+                const item = inventory?.validSlot(slot) ? inventory.get(slot) : null;
+                if (!item || item.pets || count <= 0 || count !== item.count || count > sav.available / (version >= 10 ? 17 : version >= 9 ? 15 : 6)) {
+                    throw new Error('Invalid named pet inventory data');
+                }
+                const pets: NamedPet[] = [];
+                for (let j = 0; j < count; j++) {
+                    const id = sav.g4s();
+                    const name = sav.gjstr();
+                    if (id <= 0 || id >= player.nextNamedPetId || ids.has(id) || !/^[\x20-\x7e\xa0-\xff]{1,128}$/.test(name)) {
+                        throw new Error('Invalid named pet identity');
+                    }
+                    ids.add(id);
+                    const pet: NamedPet = { id, name };
+                    if (version >= 9) {
+                        const sourceObj = sav.g4s();
+                        const coins = sav.g4s();
+                        const noQualifier = sav.g1();
+                        if (sourceObj < -1 || coins < 0 || noQualifier > 1) {
+                            throw new Error('Invalid named pet naming data');
+                        }
+                        if (sourceObj >= 0) pet.sourceObj = sourceObj;
+                        if (coins > 0) pet.coins = coins;
+                        if (noQualifier === 1) pet.noQualifier = true;
+                    }
+                    if (version >= 10) {
+                        const hat = sav.g2() - 1;
+                        if (hat !== -1 && ![1038, 1040, 1042, 1044, 1046, 1048].includes(hat)) {
+                            throw new Error('Invalid named pet partyhat');
+                        }
+                        if (hat !== -1) pet.hat = hat;
+                    }
+                    pets.push(pet);
+                }
+                item.pets = pets;
+            }
+            if (player.nextNamedPetId < 1 || sav.pos !== sav.data.length - 4) {
+                throw new Error('Invalid named pet save data');
+            }
         }
 
         player.combatLevel = player.getCombatLevel();
